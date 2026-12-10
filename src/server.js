@@ -510,11 +510,13 @@ export async function startServer({
         if (req.method === 'GET' && given && safeEqual(given, accessToken)) {
           return send(res, 302, '', 'text/plain', {
             Location: url.pathname,
-            'Set-Cookie': `skipper_token=${encodeURIComponent(accessToken)}; HttpOnly; SameSite=Strict; Path=/; Max-Age=2592000`,
+            // Lax, not Strict: a link opened from another app is a cross-site navigation, and Strict
+            // would drop the cookie on this very redirect. Writes still need same-origin JSON requests.
+            'Set-Cookie': `skipper_token=${encodeURIComponent(accessToken)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=2592000${req.headers['x-forwarded-proto'] === 'https' || req.headers['cf-visitor']?.includes('https') ? '; Secure' : ''}`,
           });
         }
         if (!safeEqual(cookie(req, 'skipper_token') ?? '', accessToken)) {
-          return send(res, 401, 'Open the link with ?token=… printed in the Skipper terminal.', 'text/plain; charset=utf-8');
+          return send(res, 401, 'Belum masuk. Buka link penuh yang ada ?token=… (sekali je, lepas tu ingat 30 hari).\nOpen the link with ?token=… printed in the Skipper terminal.', 'text/plain; charset=utf-8');
         }
       }
 
