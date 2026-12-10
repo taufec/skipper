@@ -5,7 +5,8 @@ import vm from 'node:vm';
 
 const logic = readFileSync(new URL('../public/logic.js', import.meta.url), 'utf8');
 const app = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
-const source = `${logic}\n${app}`;
+const projek = readFileSync(new URL('../public/projek.js', import.meta.url), 'utf8');
+const source = `${logic}\n${projek}\n${app}`;
 
 test('app.js parses', () => {
   assert.doesNotThrow(() => new vm.Script(source, { filename: 'app.js' }));

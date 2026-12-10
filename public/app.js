@@ -28,6 +28,9 @@ const state = {
   editing: null,
   renderPending: false,
   drafts: { message: {}, note: {}, task: {} },
+  projek: null,
+  projekOn: false,
+  projekDirty: true,
 };
 
 /* ---------- helpers ---------- */
@@ -158,6 +161,12 @@ async function load() {
   state.serverOffset = data.now - Date.now();
   state.claudeDir = data.claudeDir;
   state.readOnly = Boolean(data.readOnly);
+  state.projekOn = Boolean(data.projek);
+  if (state.projekOn && !state.loaded && !location.hash) history.replaceState(null, '', '#/projek');
+  if (state.projekOn && state.projekDirty) {
+    state.projekDirty = false;
+    await loadProjek();
+  }
   state.hooks = data.hooks || null;
   renderHooksNote();
   notifyChanges(data.sessions);
@@ -203,6 +212,10 @@ function connect() {
   const events = new EventSource('/api/events');
   events.addEventListener('change', reload);
   events.addEventListener('hello', reload);
+  events.addEventListener('projek', () => {
+    state.projekDirty = true;
+    reload();
+  });
   events.addEventListener('alert', (event) => {
     try {
       onHookAlert(JSON.parse(event.data));
@@ -345,6 +358,9 @@ function route() {
   if (hash === '#/sessions') return { name: 'list' };
   if (hash === '#/activity') return { name: 'activity' };
   if (hash === '#/usage') return { name: 'usage' };
+  if (hash === '#/projek') return { name: 'projek' };
+  const proj = hash.match(/^#\/p\/([a-z0-9-]+)$/);
+  if (proj) return { name: 'project', pid: proj[1] };
   return { name: 'overview' };
 }
 
@@ -400,6 +416,7 @@ function renderRail() {
   $('#rail-nav').replaceChildren(
     tab('live', needs ? `Live · ${needs} need${needs === 1 ? 's' : ''} you` : 'Live', live.length, needs ? (live.some((s) => s.state === 'permission') ? 'permission' : 'waiting') : 'working'),
     tab('history', 'History', state.sessions.length - live.length, 'ended'),
+    state.projekOn ? h('a', { class: `rail-tab rail-link${['projek', 'project'].includes(route().name) ? ' current' : ''}`, href: '#/projek' }, icon('folder'), h('span', {}, 'Projek')) : null,
     h('a', { class: `rail-tab rail-link${route().name === 'usage' ? ' current' : ''}`, href: '#/usage' }, icon('chart'), h('span', {}, 'Usage')),
   );
 
@@ -817,13 +834,16 @@ function renderTabbar() {
   const r = route();
   const live = state.sessions.filter((s) => s.live);
   const needs = live.filter((s) => needsYou(s, seenMap())).length;
-  const active = r.name === 'overview' ? 'needs' : r.name === 'activity' ? 'activity' : r.name === 'list' ? state.filter : null;
+  const active = ['projek', 'project'].includes(r.name) ? 'projek' : r.name === 'overview' ? 'needs' : r.name === 'activity' ? 'activity' : r.name === 'list' ? state.filter : null;
   const tab = (id, href, label, badge, dot) =>
     h('a', { class: 'tab', href, 'aria-current': active === id ? 'page' : null, dataset: { tab: id } },
       badge ? h('span', { class: `tab-badge ${dot}` }, badge) : h('i', { class: `dot ${dot}` }),
       h('span', {}, label));
   const unread = state.activity.filter((i) => i.at > state.activitySeen).length;
+  const asks = state.projek ? state.projek.projects.reduce((n, p) => n + p.approvals.length, 0) : 0;
+  $('#tabbar').classList.toggle('five', state.projekOn);
   $('#tabbar').replaceChildren(
+    state.projekOn ? tab('projek', '#/projek', 'Projek', asks, 'waiting') : '',
     tab('needs', '#/', 'Needs you', needs, needs ? (live.some((s) => s.state === 'permission') ? 'permission' : 'waiting') : 'working'),
     tab('activity', '#/activity', 'Activity', unread, 'accent'),
     tab('live', '#/sessions', 'Live', null, 'working'),
@@ -1014,20 +1034,22 @@ function render() {
   const r = route();
   document.body.classList.toggle('route-list', r.name === 'list');
   document.body.classList.toggle('route-session', r.name === 'session');
+  document.body.classList.toggle('route-projek', r.name === 'projek' || r.name === 'project');
+  const view = r.id || (r.pid ? `p:${r.pid}` : r.name);
   renderTabbar();
   renderSidebar(r.id);
   const main = $('#main');
   const active = document.activeElement;
-  if (active && main.contains(active) && active.matches('input, textarea') && main.dataset.view === (r.id || r.name)) {
+  if (active && main.contains(active) && active.matches('input, textarea') && main.dataset.view === view) {
     state.renderPending = true;
     renderPulse();
     return;
   }
   state.renderPending = false;
-  const keepScroll = main.dataset.view === (r.id || r.name) ? main.scrollTop : 0;
-  main.replaceChildren(r.name === 'session' ? renderDetail(state.detail) : r.name === 'activity' ? renderActivityPage() : r.name === 'usage' ? renderUsage() : renderOverview());
+  const keepScroll = main.dataset.view === view ? main.scrollTop : 0;
+  main.replaceChildren(r.name === 'projek' ? renderProjekHome() : r.name === 'project' ? renderProjekPage(r.pid) : r.name === 'session' ? renderDetail(state.detail) : r.name === 'activity' ? renderActivityPage() : r.name === 'usage' ? renderUsage() : renderOverview());
   if (r.name === 'list') renderPulse();
-  main.dataset.view = r.id || r.name;
+  main.dataset.view = view;
   main.scrollTop = keepScroll;
   if (r.name === 'session' && r.reply && state.detail) {
     // Reply links open the session ready to type; drop the suffix so reloads don't refocus.
@@ -1401,7 +1423,7 @@ function init() {
   $('#main').addEventListener('focusin', readout);
   $('#tabbar').addEventListener('click', (event) => {
     const tab = event.target.closest('[data-tab]');
-    if (!tab || tab.dataset.tab === 'needs' || tab.dataset.tab === 'activity') return;
+    if (!tab || ['needs', 'activity', 'projek'].includes(tab.dataset.tab)) return;
     state.filter = tab.dataset.tab;
     store.set('skipper.filter', state.filter);
     if (location.hash === '#/sessions') render();

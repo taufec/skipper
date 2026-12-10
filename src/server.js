@@ -19,6 +19,7 @@ const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..',
 const STATIC = {
   '/': ['index.html', 'text/html; charset=utf-8'],
   '/app.js': ['app.js', 'text/javascript; charset=utf-8'],
+  '/projek.js': ['projek.js', 'text/javascript; charset=utf-8'],
   '/logic.js': ['logic.js', 'text/javascript; charset=utf-8'],
   '/qr.js': ['qr.js', 'text/javascript; charset=utf-8'],
   '/app.css': ['app.css', 'text/css; charset=utf-8'],
@@ -102,6 +103,7 @@ export async function startServer({
   port = 4317,
   token = null,
   readOnly = false,
+  projekFile = null,
   claudeBin = 'claude',
   log = console.log,
 }) {
@@ -176,6 +178,18 @@ export async function startServer({
       // Directory may not exist yet; the interval below still picks it up.
     }
   }
+  // Projek layer: a JSON file built by the task-context store (tc_projek.py). Read-only here.
+  let projekMtime = 0;
+  const checkProjek = async () => {
+    if (!projekFile) return;
+    try {
+      const { mtimeMs } = await fs.stat(projekFile);
+      if (projekMtime && mtimeMs !== projekMtime) for (const res of clients) res.write('event: projek\ndata: {}\n\n');
+      projekMtime = mtimeMs;
+    } catch {}
+  };
+  checkProjek();
+  const projekTicker = projekFile ? setInterval(checkProjek, 5000) : null;
   // Liveness (pids) and time-based states change without file events.
   const ticker = setInterval(scheduleRefresh, 5000);
   const keepAlive = setInterval(() => {
@@ -285,12 +299,20 @@ export async function startServer({
           'Content-Disposition': `attachment; filename="skipper-usage-${days}d-${today}.csv"`,
         });
       }
+      if (url.pathname === '/api/projek') {
+        if (!projekFile) return json(res, 404, { error: 'Projek tab is off (start with --projek-file)' });
+        try {
+          return send(res, 200, await fs.readFile(projekFile, 'utf8'));
+        } catch {
+          return json(res, 503, { error: 'projek.json not built yet' });
+        }
+      }
       if (url.pathname === '/api/activity') {
         const limit = Math.min(Math.max(Number(url.searchParams.get('limit')) || 100, 1), 300);
         return json(res, 200, { now: Date.now(), items: store.activity({ limit }) });
       }
       if (url.pathname === '/api/sessions') {
-        return json(res, 200, { now: Date.now(), claudeDir, readOnly, hooks: await hooksStatus({ settingsFile }), sessions: store.list() });
+        return json(res, 200, { now: Date.now(), claudeDir, readOnly, projek: Boolean(projekFile), hooks: await hooksStatus({ settingsFile }), sessions: store.list() });
       }
       if (parts[0] === 'api' && parts[1] === 'sessions' && parts.length === 3) {
         const session = store.get(parts[2]);
@@ -513,6 +535,7 @@ export async function startServer({
     new Promise((resolve) => {
       clearInterval(ticker);
       clearInterval(keepAlive);
+      if (projekTicker) clearInterval(projekTicker);
       clearTimeout(pending);
       for (const w of watchers) w.close();
       for (const res of clients) res.end();

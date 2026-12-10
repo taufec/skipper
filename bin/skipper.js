@@ -38,6 +38,7 @@ Options:
       --demo             Serve fictional sample sessions (try it without Claude data)
       --read-only        Disable messages, notes and task edits
       --data-dir <dir>   Where Skipper keeps its own notes (default ~/.skipper)
+      --projek-file <f>  projek.json from the task-context store: turns on the Projek tab
       --log-dir <dir>    Append output to out.log and errors to err.log in <dir>
   -v, --version          Print the version
   -h, --help             Show this help
@@ -58,6 +59,7 @@ function parseArgs(argv) {
     else if (arg === '--demo') opts.demo = true;
     else if (arg === '--read-only') opts.readOnly = true;
     else if (arg === '--data-dir') opts.dataDir = value();
+    else if (arg === '--projek-file') opts.projekFile = value();
     else if (arg === '-p' || arg === '--port') opts.port = value();
     else if (arg === '--host') opts.host = value();
     else if (arg === '--claude-dir') opts.claudeDir = value();
@@ -331,6 +333,7 @@ try {
     port,
     token,
     readOnly: Boolean(opts.readOnly),
+    projekFile: opts.projekFile ? path.resolve(expandHome(opts.projekFile)) : process.env.SKIPPER_PROJEK_FILE || null,
     claudeBin: opts.demo ? null : process.env.SKIPPER_CLAUDE_BIN || 'claude',
   });
 } catch (error) {
