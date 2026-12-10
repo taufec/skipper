@@ -104,6 +104,7 @@ export async function startServer({
   token = null,
   readOnly = false,
   projekFile = null,
+  publicHost = null,
   claudeBin = 'claude',
   log = console.log,
 }) {
@@ -115,7 +116,8 @@ export async function startServer({
   const ready = store.refresh();
   ready.catch(() => {});
 
-  const remote = !isLoopback(host);
+  // A public hostname (a tunnel to this loopback port) needs the same token as network mode.
+  const remote = !isLoopback(host) || Boolean(publicHost);
   const accessToken = remote ? token || crypto.randomBytes(18).toString('base64url') : null;
   const clients = new Set();
   // The voice agent's tool server calls back into this API over loopback with this key.
@@ -491,7 +493,8 @@ export async function startServer({
     try {
       const url = new URL(req.url, 'http://skipper.local');
 
-      if (!remote && !hostAllowed(req.headers.host, server.address().port)) {
+      const hostOk = hostAllowed(req.headers.host, server.address().port) || (publicHost && String(req.headers.host || '').toLowerCase() === publicHost);
+      if (isLoopback(host) && !hostOk) {
         return send(res, 421, 'Misdirected request', 'text/plain; charset=utf-8');
       }
 

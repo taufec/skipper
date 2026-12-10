@@ -38,6 +38,7 @@ Options:
       --demo             Serve fictional sample sessions (try it without Claude data)
       --read-only        Disable messages, notes and task edits
       --data-dir <dir>   Where Skipper keeps its own notes (default ~/.skipper)
+      --public-host <h>  Also answer to this hostname (e.g. behind a tunnel), token required
       --projek-file <f>  projek.json from the task-context store: turns on the Projek tab
       --log-dir <dir>    Append output to out.log and errors to err.log in <dir>
   -v, --version          Print the version
@@ -60,6 +61,7 @@ function parseArgs(argv) {
     else if (arg === '--read-only') opts.readOnly = true;
     else if (arg === '--data-dir') opts.dataDir = value();
     else if (arg === '--projek-file') opts.projekFile = value();
+    else if (arg === '--public-host') opts.publicHost = value().toLowerCase();
     else if (arg === '-p' || arg === '--port') opts.port = value();
     else if (arg === '--host') opts.host = value();
     else if (arg === '--claude-dir') opts.claudeDir = value();
@@ -305,7 +307,7 @@ const claudeDir = opts.demo
 
 // On the network the token is kept in ~/.skipper/config.json, so paired phones keep working across restarts.
 let token = process.env.SKIPPER_TOKEN || null;
-if (!token && !isLoopback(host) && !opts.demo) {
+if (!token && (!isLoopback(host) || opts.publicHost) && !opts.demo) {
   const { readConfig, writeConfig } = await import('../src/hooks.js');
   const dataDir = opts.dataDir ? path.resolve(expandHome(opts.dataDir)) : defaultDataDir();
   token = (await readConfig(dataDir)).networkToken;
@@ -333,6 +335,7 @@ try {
     port,
     token,
     readOnly: Boolean(opts.readOnly),
+    publicHost: opts.publicHost || null,
     projekFile: opts.projekFile ? path.resolve(expandHome(opts.projekFile)) : process.env.SKIPPER_PROJEK_FILE || null,
     claudeBin: opts.demo ? null : process.env.SKIPPER_CLAUDE_BIN || 'claude',
   });
