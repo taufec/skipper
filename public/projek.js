@@ -78,8 +78,10 @@ function renderProjekHome() {
     ? `${perlu} projek tunggu awak. ${asks.length ? `${asks.length} kelulusan boleh dijawab terus.` : ''}`
     : 'Takde apa tunggu awak. Semua projek tengah jalan.';
 
+  maybeStartTour();
   return h('div', { class: 'projek' },
     h('header', { class: 'p-hero' },
+      h('button', { type: 'button', class: 'p-help', dataset: { tour: 'open' } }, '? Cara guna'),
       h('p', { class: 'p-eyebrow' }, new Date(now()).toLocaleDateString('ms-MY', { weekday: 'long', day: 'numeric', month: 'long' })),
       h('h1', {}, projekGreeting()),
       h('p', { class: 'p-lead' }, lead),
@@ -179,5 +181,100 @@ async function loadProjek() {
     state.projek = await getJson('/api/projek');
   } catch {
     state.projek = state.projek || null;
+  }
+}
+
+/* ---------- first-run walkthrough ---------- */
+
+const TOUR = [
+  {
+    art: '👋', title: 'Ni papan projek awak',
+    body: 'Setiap minit, sistem baca semua sesi AI awak (Claude A & B, Codex, Hermes) dan isi status setiap projek sendiri. Tak payah minta recap lagi.',
+  },
+  {
+    art: '🎯', title: 'Mula dengan Fokus',
+    body: 'Paling atas ada maksimum 3 benda paling penting hari ni. Ketik mana-mana satu untuk buka projek tu.',
+    demo: () => h('div', { class: 'tour-demo focus' }, h('span', { class: 'p-focus-n' }, '1'), h('b', {}, 'Langkah seterusnya projek paling aktif')),
+  },
+  {
+    art: '🙋', title: 'Jawab kelulusan',
+    body: 'Bila AI perlukan keputusan awak, dia keluar sebagai kad dengan kod K. Ketik Lulus, Tak atau Tangguh untuk salin jawapan (contoh "K4 ya"), lepas tu tampal dalam komen task TickTick. Sistem tutup sendiri.',
+    demo: () => h('div', { class: 'tour-demo' }, h('p', {}, h('b', { class: 'p-code' }, 'K4'), 'Sahkan nombor akaun dalam poster?'),
+      h('div', { class: 'p-chips' }, h('span', { class: 'p-chip' }, '✓ Lulus'), h('span', { class: 'p-chip' }, '✕ Tak'), h('span', { class: 'p-chip' }, '↷ Tangguh'))),
+  },
+  {
+    art: '🚦', title: 'Status sekali imbas',
+    body: 'Setiap projek ada satu status, dan sebab dia ditulis bawah nama projek.',
+    demo: () => h('ul', { class: 'tour-legend' },
+      h('li', {}, projekPill('perlu'), 'Ada benda tunggu awak'),
+      h('li', {}, projekPill('tersekat'), 'Tunggu orang lain'),
+      h('li', {}, projekPill('jalan'), 'Bergerak, takde masalah'),
+      h('li', {}, projekPill('senyap'), 'Takde gerak lebih 7 hari')),
+  },
+  {
+    art: '📱', title: 'Jadikan macam app',
+    body: 'Di iPhone: buka dalam Safari, ketik Kongsi, pilih "Tambah ke Skrin Utama". Papan ni baca sahaja, jadi dia takkan ubah apa-apa dalam projek awak.',
+  },
+];
+
+function tourOpen() {
+  return state.projekTour != null;
+}
+
+function renderTour() {
+  if (!tourOpen()) return null;
+  const i = state.projekTour;
+  const step = TOUR[i];
+  const last = i === TOUR.length - 1;
+  return h('div', { class: 'tour', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': 'tour-title' },
+    h('div', { class: 'tour-card' },
+      h('button', { type: 'button', class: 'tour-skip', dataset: { tour: 'done' } }, last ? '' : 'Langkau'),
+      h('div', { class: 'tour-art', style: projekTone(step.title) }, step.art),
+      h('h2', { id: 'tour-title' }, step.title),
+      h('p', {}, step.body),
+      step.demo ? step.demo() : null,
+      h('div', { class: 'tour-foot' },
+        h('div', { class: 'tour-dots', 'aria-label': `Langkah ${i + 1} daripada ${TOUR.length}` },
+          TOUR.map((_, j) => h('i', { class: j === i ? 'on' : '' }))),
+        h('div', { class: 'tour-btns' },
+          i > 0 ? h('button', { type: 'button', class: 'btn', dataset: { tour: 'back' } }, 'Balik') : null,
+          h('button', { type: 'button', class: 'btn primary', dataset: { tour: last ? 'done' : 'next' } }, last ? 'Mula guna' : 'Seterusnya')),
+      ),
+    ),
+  );
+}
+
+function setTour(value) {
+  state.projekTour = value;
+  if (value == null) store.set('projek.tour', 'done');
+  const old = document.querySelector('.tour');
+  const next = renderTour();
+  if (old && next) old.replaceWith(next);
+  else if (old) old.remove();
+  else if (next) document.body.append(next);
+  document.querySelector('.tour .btn.primary')?.focus();
+}
+
+document.addEventListener('click', (event) => {
+  const el = event.target.closest('[data-tour]');
+  if (!el) return;
+  const a = el.dataset.tour;
+  if (a === 'open') setTour(0);
+  else if (a === 'next') setTour(Math.min(state.projekTour + 1, TOUR.length - 1));
+  else if (a === 'back') setTour(Math.max(state.projekTour - 1, 0));
+  else if (a === 'done') setTour(null);
+});
+document.addEventListener('keydown', (event) => {
+  if (!tourOpen()) return;
+  if (event.key === 'Escape') { event.stopImmediatePropagation(); setTour(null); }
+  else if (event.key === 'ArrowRight') setTour(Math.min(state.projekTour + 1, TOUR.length - 1));
+  else if (event.key === 'ArrowLeft') setTour(Math.max(state.projekTour - 1, 0));
+}, true);
+
+// First visit to the Projek tab: start the walkthrough once.
+function maybeStartTour() {
+  if (state.projekTour == null && !state.projekTourShown && store.get('projek.tour') !== 'done' && !new URLSearchParams(location.search).has('static')) {
+    state.projekTourShown = true;
+    setTimeout(() => setTour(0), 300);
   }
 }
