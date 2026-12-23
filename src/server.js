@@ -153,19 +153,30 @@ export async function startServer({
     }
   };
 
+  // A busy session writes many times a second. Rest at least 9x as long as the last scan
+  // took, so scanning stays around a tenth of one core however large the history gets.
   let pending = null;
+  let restMs = 300;
+  let changedSince = false; // something changed after the current scan started
   const scheduleRefresh = () => {
+    changedSince = true;
     if (pending) return;
     pending = setTimeout(async () => {
-      pending = null;
+      changedSince = false;
+      let startedAt = Date.now();
       try {
         await ready;
+        startedAt = Date.now();
         const changed = await store.refresh();
         if (changed || store.pendingAlerts.length) broadcast();
       } catch (error) {
         log(`refresh failed: ${error.message}`);
+      } finally {
+        restMs = Math.min(5000, Math.max(300, (Date.now() - startedAt) * 9));
+        pending = null;
+        if (changedSince) scheduleRefresh();
       }
-    }, 300);
+    }, restMs);
   };
 
   const watchers = [];

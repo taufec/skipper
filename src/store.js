@@ -53,6 +53,8 @@ function pidAlive(pid) {
 export class Store {
   constructor(claudeDir, { now = Date.now, isAlive = pidAlive, eventsFile = null } = {}) {
     this.eventsFile = eventsFile;
+    this.running = null; // scan in progress
+    this.queued = null; // the one scan waiting for it
     this.eventsOffset = 0;
     this.attention = new Map(); // sessionId -> latest permission/question hook event
     this.pendingAlerts = [];
@@ -71,7 +73,27 @@ export class Store {
     this.metaCache = new Map(); // subagent meta.json path -> parsed metadata
   }
 
-  async refresh() {
+  // Scans share state (seenAux and the read offsets), so they must never overlap: an
+  // overlapping scan drops the caches and every transcript is read again from the start.
+  // Calls made during a scan share one follow-up scan, which sees any later change.
+  refresh() {
+    if (this.queued) return this.queued;
+    if (!this.running) return this.#startScan();
+    this.queued = this.running.catch(() => {}).then(() => {
+      this.queued = null;
+      return this.#startScan();
+    });
+    return this.queued;
+  }
+
+  #startScan() {
+    this.running = this.#scan().finally(() => {
+      this.running = null;
+    });
+    return this.running;
+  }
+
+  async #scan() {
     this.seenAux = new Set();
     const projectsDir = path.join(this.claudeDir, 'projects');
     const seen = new Set();

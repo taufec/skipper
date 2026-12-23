@@ -120,3 +120,29 @@ test('activity survives hook events for sessions whose transcript is not read ye
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 });
+
+test('overlapping refreshes keep what was already read instead of reading it again', async () => {
+  const { writeDemo } = await import('../src/demo.js');
+  const { Store } = await import('../src/store.js');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { rmSync } = await import('node:fs');
+  const dir = path.join(os.tmpdir(), `skipper-overlap-${process.pid}`);
+  await writeDemo(dir);
+  try {
+    const store = new Store(dir);
+    await store.refresh();
+    const before = new Map([...store.files, ...store.subagentFiles, ...store.metaCache]);
+    assert.ok(store.metaCache.size > 0);
+    for (let ticks = 0; ticks < 60; ticks += 3) {
+      const runs = [store.refresh()];
+      for (let i = 0; i < ticks; i++) await new Promise((r) => setImmediate(r));
+      runs.push(store.refresh(), store.refresh());
+      await Promise.all(runs);
+      const after = new Map([...store.files, ...store.subagentFiles, ...store.metaCache]);
+      for (const [file, entry] of before) assert.equal(after.get(file), entry, `${path.basename(file)} was read again (overlap after ${ticks} ticks)`);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+});
